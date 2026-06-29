@@ -23,9 +23,17 @@ type payload struct {
 	LastAssistantMessage string         `json:"last_assistant_message"`
 }
 
-func ParseMessage(data []byte) (notify.Message, error) {
+func ParsePayload(data []byte) (payload, error) {
 	var p payload
 	if err := json.Unmarshal(data, &p); err != nil {
+		return payload{}, err
+	}
+	return p, nil
+}
+
+func ParseMessage(data []byte) (notify.Message, error) {
+	p, err := ParsePayload(data)
+	if err != nil {
 		return notify.Message{}, err
 	}
 

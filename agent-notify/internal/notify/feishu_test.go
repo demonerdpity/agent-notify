@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type stubFeishuConfigProvider struct {
@@ -204,5 +205,57 @@ func TestBuildCardOmitsWorkspaceForCodexNotification(t *testing.T) {
 		if contains(content, "**工作目录**") {
 			t.Fatalf("card should omit workspace for Codex notification, got %q", content)
 		}
+	}
+}
+
+func TestBuildCardAddsApprovalActions(t *testing.T) {
+	sender := &FeishuSender{}
+	card := sender.buildCard(Message{
+		Event: "permission_required",
+		Title: "等待授权",
+		Body:  "工具: Bash",
+		Approval: &ApprovalInfo{
+			ID:        "approval-123",
+			ExpiresAt: time.Date(2026, 6, 29, 12, 5, 0, 0, time.UTC),
+			ApproveURL: "https://example.test/approve",
+			DenyURL:    "https://example.test/deny",
+		},
+	})
+
+	elements, ok := card["elements"].([]any)
+	if !ok {
+		t.Fatal("card elements should be a slice")
+	}
+
+	foundAction := false
+	for _, el := range elements {
+		elMap, ok := el.(map[string]any)
+		if !ok || elMap["tag"] != "action" {
+			continue
+		}
+		actions, ok := elMap["actions"].([]any)
+		if !ok || len(actions) != 2 {
+			t.Fatalf("approval action count = %d, want 2", len(actions))
+		}
+		foundAction = true
+		for _, action := range actions {
+			actionMap, ok := action.(map[string]any)
+			if !ok {
+				t.Fatal("button action should be map")
+			}
+			value, ok := actionMap["value"].(map[string]any)
+			if !ok {
+				t.Fatal("button value should be map")
+			}
+			if value["approval_id"] != "approval-123" {
+				t.Fatalf("approval_id = %q, want approval-123", value["approval_id"])
+			}
+			if actionMap["url"] == "" {
+				t.Fatal("button url should be set")
+			}
+		}
+	}
+	if !foundAction {
+		t.Fatal("approval action block not found")
 	}
 }

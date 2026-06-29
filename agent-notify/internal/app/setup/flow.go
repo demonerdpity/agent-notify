@@ -219,6 +219,9 @@ func (s *Service) configureCodex(req configureAgentRequest) (configuredAgent, er
 		return configuredAgent{}, err
 	}
 	next.Notify.Codex.Channels = channels
+	if err := promptCodexRemoteApproval(req.prompter, &next); err != nil {
+		return configuredAgent{}, err
+	}
 
 	agentScope := normalizedInstallScope(next.Agent.Codex.InstallScope)
 	settingsPath, err := s.codexIntegration.SettingsPath(agentScope)
@@ -234,6 +237,30 @@ func (s *Service) configureCodex(req configureAgentRequest) (configuredAgent, er
 	next.Agent.Codex.InstallScope = agentScope
 	next.Agent.Codex.Enabled = true
 	return configuredAgent{cfg: next, settingsPath: settingsPath}, nil
+}
+
+func promptCodexRemoteApproval(prompter Prompter, cfg *config.Config) error {
+	approval := &cfg.Interactive.Codex.PermissionApproval
+	if !cfg.Notify.Codex.Channels.Feishu.Enabled || !slices.Contains(cfg.Notify.Codex.Events, "permission_required") {
+		approval.Enabled = false
+		return nil
+	}
+
+	enabled, err := prompter.Confirm(i18n.T("prompt.codex_remote_approval"), approval.Enabled)
+	if err != nil {
+		return err
+	}
+	approval.Enabled = enabled
+	if !enabled {
+		return nil
+	}
+
+	callbackURL, err := prompter.Input(i18n.T("prompt.codex_approval_callback_url"), approval.CallbackBaseURL)
+	if err != nil {
+		return err
+	}
+	approval.CallbackBaseURL = callbackURL
+	return nil
 }
 
 func applyChannelSelection(channels config.ChannelsConfig, selection channelSelection) config.ChannelsConfig {

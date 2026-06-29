@@ -71,6 +71,35 @@ On every subsequent run it checks the local binary version: it downloads if miss
 
 > **Note**: Codex integrates through the official hooks system in `~/.codex/hooks.json` and currently subscribes only to `PermissionRequest` and `Stop`. After first install, run `/hooks` inside Codex to complete the trust review.
 
+### Codex Feishu Remote Approval
+
+When configuring Codex with Feishu notifications, you can optionally enable remote approval. When Codex emits `PermissionRequest`, the Feishu card includes Approve / Deny buttons. Clicking a button sends the decision back to the waiting Codex hook.
+
+This feature is disabled by default. To enable it, provide an approval callback base URL that is reachable from your phone, for example through Tailscale, Cloudflare Tunnel, frp, or the same LAN. If you do not have a reachable callback URL, keep this disabled and use regular notifications only.
+
+The default local listener is `127.0.0.1:39281`. If you use Cloudflare Tunnel, frp, or a reverse proxy, route the public URL to that local address, or override `callback_listen` manually.
+
+Configuration lives in `~/.agent-notify/config.yaml`:
+
+```yaml
+interactive:
+  codex:
+    permission_approval:
+      enabled: true
+      timeout_seconds: 300
+      default_on_timeout: deny
+      callback_listen: 127.0.0.1:39281
+      callback_base_url: https://your-reachable-host.example.com
+```
+
+Safety behavior:
+
+- Each approval request has a one-time link and expiry.
+- Timeout or errors never approve by default.
+- Approval results can only be consumed once.
+- The MVP does not verify the clicker's Feishu open_id; do not forward approval links.
+- `Stop` notifications do not wait for Feishu replies and do not block continued desktop use.
+
 ## Configuration
 
 > You don't need to edit config files by hand — this section is for reference only.

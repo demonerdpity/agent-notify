@@ -1,6 +1,9 @@
 package notify
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type Message struct {
 	Agent     string
@@ -9,6 +12,14 @@ type Message struct {
 	Workspace string
 	Title     string
 	Body      string
+	Approval  *ApprovalInfo
+}
+
+type ApprovalInfo struct {
+	ID        string
+	ExpiresAt time.Time
+	ApproveURL string
+	DenyURL    string
 }
 
 type Sender interface {

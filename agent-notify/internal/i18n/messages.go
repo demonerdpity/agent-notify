@@ -52,6 +52,8 @@ var catalog = map[string]map[Lang]string{
 	"prompt.bark_webhook":     {ZhCN: "Bark Webhook URL", EnUS: "Bark Webhook URL"},
 	"prompt.ntfy_topic_url":   {ZhCN: "Ntfy Topic URL", EnUS: "Ntfy Topic URL"},
 	"prompt.slack_webhook":    {ZhCN: "Slack Incoming Webhook URL", EnUS: "Slack Incoming Webhook URL"},
+	"prompt.codex_remote_approval":       {ZhCN: "启用 Codex 飞书远程审批？", EnUS: "Enable Codex remote approval via Feishu?"},
+	"prompt.codex_approval_callback_url": {ZhCN: "手机可访问的审批回调 Base URL（如 https://xxx.example.com）", EnUS: "Approval callback base URL reachable from phone, e.g. https://xxx.example.com"},
 
 	// ── Survey help text ───────────────────────────────────────
 	"prompt.help.multiselect": {ZhCN: "[↑↓ 移动, 空格 选择/取消, Enter 确认] ", EnUS: "[↑↓ navigate, space toggle, enter confirm] "},

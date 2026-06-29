@@ -67,6 +67,35 @@ npx agent-notify
 
 > **注意**: Codex 通过 `~/.codex/hooks.json` 接入官方 hooks 系统，目前仅订阅 `PermissionRequest`、`Stop` 两个事件。首次安装后请在 codex 内运行 `/hooks` 完成 trust 审核。
 
+### Codex 飞书远程审批
+
+配置 Codex + 飞书通知时，可以选择启用“飞书远程审批”。启用后，Codex 触发 `PermissionRequest` 时，飞书卡片会带有“批准 / 拒绝”按钮；点击按钮后，`agent-notify` 会把审批结果回写给 Codex。
+
+该能力默认关闭。启用时需要提供一个手机可访问的审批回调 Base URL，例如通过 Tailscale、Cloudflare Tunnel、frp 或同一局域网暴露到运行 Codex 的机器。没有可访问回调地址时，请保持关闭，仅使用普通通知。
+
+默认本机监听地址是 `127.0.0.1:39281`。如果使用 Cloudflare Tunnel、frp 或反向代理，请把外部地址转发到这个本机地址；也可以手动修改 `callback_listen`。
+
+相关配置位于 `~/.agent-notify/config.yaml`：
+
+```yaml
+interactive:
+  codex:
+    permission_approval:
+      enabled: true
+      timeout_seconds: 300
+      default_on_timeout: deny
+      callback_listen: 127.0.0.1:39281
+      callback_base_url: https://your-reachable-host.example.com
+```
+
+安全行为：
+
+- 每个审批请求都有一次性链接和过期时间。
+- 超时或异常不会默认批准。
+- 审批结果只能消费一次。
+- MVP 不校验点击者飞书 open_id；不要把审批链接转发给他人。
+- `Stop` 完成通知不会等待飞书回复，也不会阻塞电脑端继续使用 Codex。
+
 
 ## 配置说明
 

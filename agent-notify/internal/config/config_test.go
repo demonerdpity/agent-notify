@@ -43,6 +43,15 @@ func TestDefaultConfigUsesAgentScopedNotifyConfig(t *testing.T) {
 	if cfg.Notify.Codex.Channels.Bark.Enabled {
 		t.Fatal("Codex bark should be disabled by default")
 	}
+	if cfg.Interactive.Codex.PermissionApproval.Enabled {
+		t.Fatal("Codex remote approval should be disabled by default")
+	}
+	if cfg.Interactive.Codex.PermissionApproval.TimeoutSeconds != 300 {
+		t.Fatalf("remote approval timeout = %d, want 300", cfg.Interactive.Codex.PermissionApproval.TimeoutSeconds)
+	}
+	if cfg.Interactive.Codex.PermissionApproval.DefaultOnTimeout != "deny" {
+		t.Fatalf("remote approval default_on_timeout = %q, want deny", cfg.Interactive.Codex.PermissionApproval.DefaultOnTimeout)
+	}
 }
 
 func TestSaveAndLoadRoundTrip(t *testing.T) {
@@ -56,6 +65,8 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	want.Notify.Codex.Channels.Feishu.Enabled = true
 	want.Notify.Codex.Channels.Bark.Enabled = true
 	want.Notify.Codex.Channels.Bark.WebhookURL = "https://api.day.app/key"
+	want.Interactive.Codex.PermissionApproval.Enabled = true
+	want.Interactive.Codex.PermissionApproval.CallbackBaseURL = "https://approval.example.test"
 
 	if err := Save(path, want); err != nil {
 		t.Fatalf("Save() error = %v", err)
@@ -147,6 +158,12 @@ behavior:
 	}
 	if !reflect.DeepEqual(got.Notify.ClaudeCode.Events, []string{"permission_required", "run_completed"}) {
 		t.Fatalf("Claude Code events = %#v, want %#v", got.Notify.ClaudeCode.Events, []string{"permission_required", "run_completed"})
+	}
+	if got.Interactive.Codex.PermissionApproval.TimeoutSeconds != 300 {
+		t.Fatalf("remote approval timeout = %d, want default 300", got.Interactive.Codex.PermissionApproval.TimeoutSeconds)
+	}
+	if got.Interactive.Codex.PermissionApproval.CallbackListen != "127.0.0.1:39281" {
+		t.Fatalf("remote approval callback listen = %q, want default 127.0.0.1:39281", got.Interactive.Codex.PermissionApproval.CallbackListen)
 	}
 }
 

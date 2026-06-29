@@ -30,7 +30,11 @@ func newHandleCodexHookCmd(ctx context.Context, streams Streams) *cobra.Command 
 			if err != nil {
 				return err
 			}
-			return codexhooks.Handle(ctx, cfg, statePath, logPath, streams.Stdin)
+			approvalPath, err := config.ApprovalPath()
+			if err != nil {
+				return err
+			}
+			return codexhooks.Handle(ctx, cfg, statePath, approvalPath, logPath, streams.Stdin, streams.Stdout)
 		},
 	}
 }

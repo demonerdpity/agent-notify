@@ -201,6 +201,51 @@ func TestService_CodexIntegration(t *testing.T) {
 	}
 }
 
+func TestService_CodexRemoteApprovalConfig(t *testing.T) {
+	loader := &mockConfigLoader{
+		defaultPath: "/tmp/injected-config.yaml",
+		loadedCfg:   config.Default(),
+	}
+	svc := NewService(
+		WithClaudeIntegration(&mockIntegration{name: "Claude Code", detectInstalled: false}),
+		WithCodexIntegration(&mockIntegration{
+			name:            "Codex",
+			detectInstalled: true,
+			settingsPath:    "/tmp/.codex/config.toml",
+			isHookInstalled: true,
+		}),
+		WithFeishuPreparer(&mockFeishuPreparer{}),
+		WithConfigLoader(loader),
+	)
+
+	prompter := &mockPrompter{
+		selectResult:   "codex",
+		confirmResult:  true,
+		inputResult:    "https://approval.example.test",
+		multiResults: [][]string{
+			{"feishu"},
+			{"permission_required"},
+		},
+	}
+	output := &mockOutputWriter{}
+
+	result, err := svc.Run(context.Background(), prompter, output, "", "/tmp/agent-notify")
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if result.Agent != "codex" {
+		t.Fatalf("Agent = %q, want codex", result.Agent)
+	}
+
+	approval := loader.savedCfg.Interactive.Codex.PermissionApproval
+	if !approval.Enabled {
+		t.Fatal("Codex remote approval should be enabled")
+	}
+	if approval.CallbackBaseURL != "https://approval.example.test" {
+		t.Fatalf("CallbackBaseURL = %q, want https://approval.example.test", approval.CallbackBaseURL)
+	}
+}
+
 func TestService_UsesInjectedConfigLoader(t *testing.T) {
 	loader := &mockConfigLoader{
 		defaultPath: "/tmp/injected-config.yaml",

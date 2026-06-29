@@ -10,10 +10,11 @@ import (
 
 // Config is the root configuration structure for agent-notify.
 type Config struct {
-	Version  int            `yaml:"version"`  // 配置版本号
-	Agent    AgentConfig    `yaml:"agent"`    // Agent 安装配置
-	Notify   NotifyConfig   `yaml:"notify"`   // 通知配置
-	Behavior BehaviorConfig `yaml:"behavior"` // 行为配置
+	Version     int               `yaml:"version"`     // 配置版本号
+	Agent       AgentConfig       `yaml:"agent"`       // Agent 安装配置
+	Notify      NotifyConfig      `yaml:"notify"`      // 通知配置
+	Interactive InteractiveConfig `yaml:"interactive"` // 交互式能力配置
+	Behavior    BehaviorConfig    `yaml:"behavior"`    // 行为配置
 }
 
 // AgentConfig holds configuration for supported agents.
@@ -86,6 +87,24 @@ type SlackChannelConfig struct {
 	WebhookURL string `yaml:"webhook_url"` // Slack Incoming Webhook URL
 }
 
+// InteractiveConfig holds interactive capabilities that can feed decisions
+// back into an agent hook.
+type InteractiveConfig struct {
+	Codex CodexInteractiveConfig `yaml:"codex"`
+}
+
+type CodexInteractiveConfig struct {
+	PermissionApproval PermissionApprovalConfig `yaml:"permission_approval"`
+}
+
+type PermissionApprovalConfig struct {
+	Enabled          bool   `yaml:"enabled"`           // 是否启用 Codex PermissionRequest 远程审批
+	TimeoutSeconds   int    `yaml:"timeout_seconds"`   // 等待远程审批的秒数
+	DefaultOnTimeout string `yaml:"default_on_timeout"` // 超时行为: deny 或 noop
+	CallbackListen   string `yaml:"callback_listen"`    // 临时审批回调监听地址
+	CallbackBaseURL  string `yaml:"callback_base_url"`  // 飞书按钮访问的外部可达 base URL
+}
+
 // BehaviorConfig holds behavior configuration.
 type BehaviorConfig struct {
 	DedupeSeconds      int    `yaml:"dedupe_seconds"`       // 去重时间窗口（秒），同一事件在此时间内不重复发送
@@ -136,6 +155,17 @@ func Default() Config {
 				},
 			},
 		},
+		Interactive: InteractiveConfig{
+			Codex: CodexInteractiveConfig{
+				PermissionApproval: PermissionApprovalConfig{
+					Enabled:          false,
+					TimeoutSeconds:   300,
+					DefaultOnTimeout: "deny",
+					CallbackListen:   "127.0.0.1:39281",
+					CallbackBaseURL:  "",
+				},
+			},
+		},
 		Behavior: BehaviorConfig{
 			DedupeSeconds:      60,
 			SendTimeoutSeconds: 5,
@@ -166,6 +196,14 @@ func LogPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(home, ".agent-notify", "agent-notify.log"), nil
+}
+
+func ApprovalPath() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".agent-notify", "approvals.json"), nil
 }
 
 func Load(path string) (Config, error) {
@@ -201,6 +239,15 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Behavior.Locale == "" {
 		cfg.Behavior.Locale = "zh-CN"
+	}
+	if cfg.Interactive.Codex.PermissionApproval.TimeoutSeconds == 0 {
+		cfg.Interactive.Codex.PermissionApproval.TimeoutSeconds = 300
+	}
+	if cfg.Interactive.Codex.PermissionApproval.DefaultOnTimeout == "" {
+		cfg.Interactive.Codex.PermissionApproval.DefaultOnTimeout = "deny"
+	}
+	if cfg.Interactive.Codex.PermissionApproval.CallbackListen == "" {
+		cfg.Interactive.Codex.PermissionApproval.CallbackListen = "127.0.0.1:39281"
 	}
 
 	return cfg, nil

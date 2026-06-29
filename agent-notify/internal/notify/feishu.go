@@ -144,7 +144,7 @@ func (s *FeishuSender) buildCard(msg Message) map[string]any {
 			},
 		},
 	}
-	if msg.Workspace != "" && !isCodex {
+	if msg.Workspace != "" && (!isCodex || msg.Approval != nil) {
 		elements = append(elements, map[string]any{
 			"tag": "div",
 			"text": map[string]any{
@@ -152,6 +152,9 @@ func (s *FeishuSender) buildCard(msg Message) map[string]any {
 				"content": fmt.Sprintf("**工作目录**\n`%s`", msg.Workspace),
 			},
 		})
+	}
+	if msg.Approval != nil && msg.Approval.ID != "" {
+		elements = append(elements, s.buildApprovalElements(msg.Approval)...)
 	}
 	elements = append(elements,
 		map[string]any{
@@ -180,6 +183,50 @@ func (s *FeishuSender) buildCard(msg Message) map[string]any {
 			"template": s.getHeaderColor(msg.Event),
 		},
 		"elements": elements,
+	}
+}
+
+func (s *FeishuSender) buildApprovalElements(approval *ApprovalInfo) []any {
+	expires := approval.ExpiresAt.Format("2006-01-02 15:04:05")
+	return []any{
+		map[string]any{
+			"tag": "div",
+			"text": map[string]any{
+				"tag":     "lark_md",
+				"content": fmt.Sprintf("**审批请求**\n`%s`\n**过期时间**\n%s", approval.ID, expires),
+			},
+		},
+		map[string]any{
+			"tag": "action",
+			"actions": []any{
+				map[string]any{
+					"tag": "button",
+					"text": map[string]any{
+						"tag":     "plain_text",
+						"content": "批准",
+					},
+					"type": "primary",
+					"url":  approval.ApproveURL,
+					"value": map[string]any{
+						"agent_notify_action": "approve",
+						"approval_id":         approval.ID,
+					},
+				},
+				map[string]any{
+					"tag": "button",
+					"text": map[string]any{
+						"tag":     "plain_text",
+						"content": "拒绝",
+					},
+					"type": "danger",
+					"url":  approval.DenyURL,
+					"value": map[string]any{
+						"agent_notify_action": "deny",
+						"approval_id":         approval.ID,
+					},
+				},
+			},
+		},
 	}
 }
 
