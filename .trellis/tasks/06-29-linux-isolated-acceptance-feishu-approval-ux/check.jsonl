@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Quality gate for Go tests, isolated HOME/USERPROFILE handling, Codex approval responses, and callback error behavior."}
+{"file": ".trellis/tasks/06-29-linux-isolated-acceptance-feishu-approval-ux/prd.md", "reason": "Acceptance criteria for Linux isolated validation and Feishu approval UX enhancement."}
+{"file": ".trellis/tasks/06-29-linux-isolated-acceptance-feishu-approval-ux/design.md", "reason": "Design contracts for isolation, expanded message content, and Codex 1/2/3 choice mapping."}
+{"file": ".trellis/tasks/06-29-linux-isolated-acceptance-feishu-approval-ux/implement.md", "reason": "Executable validation plan and rollout sequence for the next implementation session."}
