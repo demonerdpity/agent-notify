@@ -1,3 +1,4 @@
 {"file":".trellis/spec/backend/index.md","reason":"Quality baseline for backend changes during later implementation review."}
 {"file":".trellis/spec/guides/index.md","reason":"Review prompt for cross-layer risks and duplicated patterns."}
 {"file":".trellis/tasks/06-29-feishu-codex-remote-actions/research/current-state.md","reason":"Check implementation decisions against the recorded current architecture and repo-state risks."}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Review checklist for Codex remote approval hook contracts and tests."}

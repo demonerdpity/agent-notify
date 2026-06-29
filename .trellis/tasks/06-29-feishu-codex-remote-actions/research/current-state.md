@@ -11,43 +11,25 @@ git status --short --branch --untracked-files=all
 观察：
 
 ```text
-## master...origin/master [ahead 1]
-?? agent-notify/
-?? windows配置.md
+## main...origin/master [ahead 2]
+ M .trellis/tasks/06-29-feishu-codex-remote-actions/...
+ M agent-notify/...
+?? agent-notify/internal/codexhooks/response.go
+?? agent-notify/internal/state/approval.go
 ```
 
 说明：
 
-- 父仓库当前领先远端 1 个提交。
-- `agent-notify/` 仍是未跟踪目录。
-- `windows配置.md` 是本轮新增文档。
+- 父仓库当前在 `main`，领先远端 `origin/master` 2 个提交。
+- `agent-notify/.git` 已删除，`agent-notify/` 现在由父仓库直接追踪。
+- 当前飞书远程审批实现仍未提交。
 
 ## agent-notify 子仓库状态
 
-命令：
-
-```bash
-git -C agent-notify status --short --branch --untracked-files=all
-```
-
-观察：
-
-```text
-## main...origin/main
- D .github/workflows/release.yml
-?? .agents/...
-?? .claude/...
-?? .codex/...
-?? .trellis/...
-?? AGENTS.md
-```
-
 说明：
 
-- `agent-notify/` 内部仍是独立 Git 仓库。
-- 当前删除了 `.github/workflows/release.yml`。
-- 当前有大量 Trellis/agent 配置文件未跟踪。
-- 父仓库不会追踪子仓库内部具体文件，除非改成普通目录或 submodule。
+- 这一节已不再适用：`agent-notify/.git` 已删除。
+- 后续只需要使用父仓库的 `git status` / `git diff` 查看整体改动。
 
 ## 当前 agent-notify 架构观察
 
@@ -80,6 +62,8 @@ git -C agent-notify status --short --branch --untracked-files=all
 
 ## 初步结论
 
-- 扩展“飞书回复已有 Codex 审批/完成通知”是可规划的，但需要新增接收链路。
-- 扩展“飞书随时发布新任务”会要求后台服务和 Codex 会话管理，不适合作为第一阶段。
-- 实现前应先决定 `agent-notify/` 的 Git 管理方式，避免父仓库和子仓库状态混乱。
+- 扩展“飞书远程审批 Codex PermissionRequest”是当前任务唯一范围。
+- 扩展“完成通知后回复继续”或“飞书随时发布新任务”需要后台监听与会话管理，已明确排除。
+- `agent-notify/.git` 已删除，当前作为父仓库普通目录管理。
+- 当前实现采用飞书按钮打开一次性审批 URL：hook 临时启动 HTTP 回调监听，按钮访问后写入审批结果。
+- 后续检查应专注于审批请求 ID、一次性 token、过期、防重放、hook allow/deny 返回和超时安全策略。
