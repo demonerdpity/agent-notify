@@ -312,6 +312,17 @@ XDG_CACHE_HOME="$RUN_ROOT/xdg-cache-codex" \
    - callback validate / replay / timeout。
 9. 跑 Linux 隔离验收全流程。
 
+### 当前实现切片状态（2026-06-30）
+
+- [x] 扩展 Codex hook payload 到 `notify.Message.Codex`，传递 session、turn、workspace、model、permission mode、tool name、tool input、last assistant message。
+- [x] 飞书卡片展示 Codex 上下文、完整工具输入/完整回复，并对 token、secret、password、api key、bearer token、`sk-` 风格密钥做脱敏。
+- [x] 审批卡从“批准 / 拒绝”升级为 `1 同意`、`2 不同意`、`3 新指导`。
+- [x] `1` / `2` 继续使用一次性 URL 一键完成。
+- [x] `3` 使用一次性审批网页承载指导输入框；提交后记录 choice、instruction、reason，并以 deny + reason 的方式回写当前 Codex hook。
+- [x] 扩展 approval store，记录 choice、instruction、reason、actor、resolved_at、consumed_at。
+- [x] 补充本地单测覆盖三选项按钮、指导提交、choice/instruction 落库、完整 Stop 消息、上下文展示和敏感字段脱敏。
+- [ ] 在具备 Go 的 Linux 隔离环境中运行 `go test ./...` 和真实 Codex/Feishu 端到端验收。
+
 ## 阶段 9：清理与污染检查
 
 验收结束：

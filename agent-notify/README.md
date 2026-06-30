@@ -73,7 +73,9 @@ On every subsequent run it checks the local binary version: it downloads if miss
 
 ### Codex Feishu Remote Approval
 
-When configuring Codex with Feishu notifications, you can optionally enable remote approval. When Codex emits `PermissionRequest`, the Feishu card includes Approve / Deny buttons. Clicking a button sends the decision back to the waiting Codex hook.
+When configuring Codex with Feishu notifications, you can optionally enable remote approval. When Codex emits `PermissionRequest`, the Feishu card includes three actions: `1 Approve`, `2 Deny`, and `3 New instruction`. Actions `1` / `2` send the decision back to the waiting Codex hook; action `3` opens a one-time approval page where you can enter and submit a new instruction.
+
+The current MVP still uses the temporary URL callback model, so it does not require a long-running server or Feishu event callbacks. Because of that, `3 New instruction` uses a one-time web page instead of a native in-card input field. A future Feishu event-callback service can upgrade this to true in-card input.
 
 This feature is disabled by default. To enable it, provide an approval callback base URL that is reachable from your phone, for example through Tailscale, Cloudflare Tunnel, frp, or the same LAN. If you do not have a reachable callback URL, keep this disabled and use regular notifications only.
 

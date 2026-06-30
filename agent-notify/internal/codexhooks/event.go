@@ -37,6 +37,18 @@ func ParseMessage(data []byte) (notify.Message, error) {
 		return notify.Message{}, err
 	}
 
+	codexCtx := notify.CodexContext{
+		HookEventName:        p.HookEventName,
+		SessionID:            p.SessionID,
+		TurnID:               p.TurnID,
+		Workspace:            p.CWD,
+		Model:                p.Model,
+		PermissionMode:       p.PermissionMode,
+		ToolName:             fallbackToolName(p.ToolName),
+		ToolInputJSON:        marshalToolInput(p.ToolInput),
+		LastAssistantMessage: strings.TrimSpace(p.LastAssistantMessage),
+	}
+
 	switch p.HookEventName {
 	case "PermissionRequest":
 		return notify.Message{
@@ -46,10 +58,11 @@ func ParseMessage(data []byte) (notify.Message, error) {
 			Workspace: p.CWD,
 			Title:     notify.FormatTitle("codex", "permission_required"),
 			Body:      fmt.Sprintf("工具: %s\n操作需要您的授权许可", fallbackToolName(p.ToolName)),
+			Codex:     &codexCtx,
 		}, nil
 	case "Stop":
 		body := notify.DefaultBody("run_completed")
-		if hint := truncateMessage(strings.TrimSpace(p.LastAssistantMessage), 200); hint != "" {
+		if hint := strings.TrimSpace(p.LastAssistantMessage); hint != "" {
 			body = hint
 		}
 		return notify.Message{
@@ -59,10 +72,22 @@ func ParseMessage(data []byte) (notify.Message, error) {
 			Workspace: p.CWD,
 			Title:     notify.FormatTitle("codex", "run_completed"),
 			Body:      body,
+			Codex:     &codexCtx,
 		}, nil
 	default:
 		return notify.Message{}, fmt.Errorf("unsupported hook event: %s", p.HookEventName)
 	}
+}
+
+func marshalToolInput(input map[string]any) string {
+	if len(input) == 0 {
+		return ""
+	}
+	data, err := json.MarshalIndent(input, "", "  ")
+	if err != nil {
+		return fmt.Sprintf("%v", input)
+	}
+	return string(data)
 }
 
 func fallbackToolName(name string) string {

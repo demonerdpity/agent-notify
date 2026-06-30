@@ -1,6 +1,7 @@
 package codexhooks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,18 @@ func TestParsePermissionRequest(t *testing.T) {
 	if msg.Workspace != "/tmp/demo" {
 		t.Fatalf("Workspace = %q, want /tmp/demo", msg.Workspace)
 	}
+	if msg.Codex == nil {
+		t.Fatal("Codex context is nil")
+	}
+	if msg.Codex.HookEventName != "PermissionRequest" {
+		t.Fatalf("Codex.HookEventName = %q, want PermissionRequest", msg.Codex.HookEventName)
+	}
+	if msg.Codex.ToolName != "Bash" {
+		t.Fatalf("Codex.ToolName = %q, want Bash", msg.Codex.ToolName)
+	}
+	if !strings.Contains(msg.Codex.ToolInputJSON, `"command": "git status"`) {
+		t.Fatalf("Codex.ToolInputJSON = %q, want full command JSON", msg.Codex.ToolInputJSON)
+	}
 }
 
 func TestParseStop(t *testing.T) {
@@ -50,6 +63,31 @@ func TestParseStop(t *testing.T) {
 	// last_assistant_message 非空时应作为 Body
 	if !strings.Contains(msg.Body, "cargo build") {
 		t.Fatalf("Body = %q, want last_assistant_message content", msg.Body)
+	}
+	if msg.Codex == nil {
+		t.Fatal("Codex context is nil")
+	}
+	if msg.Codex.LastAssistantMessage != msg.Body {
+		t.Fatalf("Codex.LastAssistantMessage = %q, want Body", msg.Codex.LastAssistantMessage)
+	}
+}
+
+func TestParseStopKeepsFullLastAssistantMessage(t *testing.T) {
+	long := strings.Repeat("x", 260)
+	raw := []byte(fmt.Sprintf(`{"hook_event_name":"Stop","session_id":"s","cwd":"/tmp","last_assistant_message":%q}`, long))
+
+	msg, err := ParseMessage(raw)
+	if err != nil {
+		t.Fatalf("ParseMessage() error = %v", err)
+	}
+	if msg.Body != long {
+		t.Fatalf("Body length = %d, want full length %d", len(msg.Body), len(long))
+	}
+	if msg.Codex == nil {
+		t.Fatal("Codex context is nil")
+	}
+	if msg.Codex.LastAssistantMessage != long {
+		t.Fatalf("Codex.LastAssistantMessage length = %d, want %d", len(msg.Codex.LastAssistantMessage), len(long))
 	}
 }
 

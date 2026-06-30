@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -140,7 +142,7 @@ func (s *FeishuSender) buildCard(msg Message) map[string]any {
 			"tag": "div",
 			"text": map[string]any{
 				"tag":     "lark_md",
-				"content": fmt.Sprintf("**消息内容**\n%s", msg.Body),
+				"content": fmt.Sprintf("**消息内容**\n%s", SafeText(msg.Body)),
 			},
 		},
 	}
@@ -149,9 +151,12 @@ func (s *FeishuSender) buildCard(msg Message) map[string]any {
 			"tag": "div",
 			"text": map[string]any{
 				"tag":     "lark_md",
-				"content": fmt.Sprintf("**工作目录**\n`%s`", msg.Workspace),
+				"content": fmt.Sprintf("**工作目录**\n`%s`", SafeText(msg.Workspace)),
 			},
 		})
+	}
+	if msg.Codex != nil {
+		elements = append(elements, s.buildCodexContextElements(msg.Codex)...)
 	}
 	if msg.Approval != nil && msg.Approval.ID != "" {
 		elements = append(elements, s.buildApprovalElements(msg.Approval)...)
@@ -186,14 +191,65 @@ func (s *FeishuSender) buildCard(msg Message) map[string]any {
 	}
 }
 
+func (s *FeishuSender) buildCodexContextElements(ctx *CodexContext) []any {
+	var elements []any
+	fields := []any{}
+	appendField := func(label, value string) {
+		if value == "" {
+			return
+		}
+		fields = append(fields, map[string]any{
+			"is_short": true,
+			"text": map[string]any{
+				"tag":     "lark_md",
+				"content": fmt.Sprintf("**%s**\n%s", label, SafeText(value)),
+			},
+		})
+	}
+	appendField("模型", ctx.Model)
+	appendField("权限模式", ctx.PermissionMode)
+	appendField("Session", ctx.SessionID)
+	appendField("Turn", ctx.TurnID)
+	appendField("工具", ctx.ToolName)
+	if len(fields) > 0 {
+		elements = append(elements, map[string]any{
+			"tag":    "div",
+			"fields": fields,
+		})
+	}
+	if ctx.ToolInputJSON != "" {
+		elements = append(elements, map[string]any{
+			"tag": "div",
+			"text": map[string]any{
+				"tag":     "lark_md",
+				"content": fmt.Sprintf("**完整工具输入**\n```json\n%s\n```", markdownCodeText(ctx.ToolInputJSON)),
+			},
+		})
+	}
+	if ctx.LastAssistantMessage != "" && ctx.HookEventName == "Stop" {
+		elements = append(elements, map[string]any{
+			"tag": "div",
+			"text": map[string]any{
+				"tag":     "lark_md",
+				"content": fmt.Sprintf("**完整回复**\n```\n%s\n```", markdownCodeText(ctx.LastAssistantMessage)),
+			},
+		})
+	}
+	return elements
+}
+
 func (s *FeishuSender) buildApprovalElements(approval *ApprovalInfo) []any {
 	expires := approval.ExpiresAt.Format("2006-01-02 15:04:05")
+	content := fmt.Sprintf("**审批请求**\n`%s`\n**过期时间**\n%s", approval.ID, expires)
+	if approval.CallbackBaseURL != "" {
+		content += fmt.Sprintf("\n**回调地址**\n`%s`", SafeText(approval.CallbackBaseURL))
+	}
 	return []any{
 		map[string]any{
 			"tag": "div",
 			"text": map[string]any{
 				"tag":     "lark_md",
-				"content": fmt.Sprintf("**审批请求**\n`%s`\n**过期时间**\n%s", approval.ID, expires),
+				"content": content,
 			},
 		},
 		map[string]any{
@@ -203,7 +259,7 @@ func (s *FeishuSender) buildApprovalElements(approval *ApprovalInfo) []any {
 					"tag": "button",
 					"text": map[string]any{
 						"tag":     "plain_text",
-						"content": "批准",
+						"content": "1 同意",
 					},
 					"type": "primary",
 					"url":  approval.ApproveURL,
@@ -216,7 +272,7 @@ func (s *FeishuSender) buildApprovalElements(approval *ApprovalInfo) []any {
 					"tag": "button",
 					"text": map[string]any{
 						"tag":     "plain_text",
-						"content": "拒绝",
+						"content": "2 不同意",
 					},
 					"type": "danger",
 					"url":  approval.DenyURL,
@@ -225,9 +281,44 @@ func (s *FeishuSender) buildApprovalElements(approval *ApprovalInfo) []any {
 						"approval_id":         approval.ID,
 					},
 				},
+				map[string]any{
+					"tag": "button",
+					"text": map[string]any{
+						"tag":     "plain_text",
+						"content": "3 新指导",
+					},
+					"type": "default",
+					"url":  approval.InstructionURL,
+					"value": map[string]any{
+						"agent_notify_action": "instruction",
+						"approval_id":         approval.ID,
+					},
+				},
 			},
 		},
 	}
+}
+
+var (
+	secretPairPattern = regexp.MustCompile(`(?i)((?:"?(?:authorization|token|secret|password|api[_-]?key|access[_-]?token|refresh[_-]?token)"?\s*[:=]\s*))("[^"]+"|[^,\s}]+)`)
+	bearerPattern     = regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/\-]+=*`)
+	openAIKeyPattern  = regexp.MustCompile(`sk-[A-Za-z0-9]{8,}`)
+)
+
+func SafeText(value string) string {
+	return redactSensitive(strings.TrimSpace(value))
+}
+
+func markdownCodeText(value string) string {
+	value = SafeText(value)
+	return strings.ReplaceAll(value, "```", "'''")
+}
+
+func redactSensitive(value string) string {
+	value = secretPairPattern.ReplaceAllString(value, `${1}"***"`)
+	value = bearerPattern.ReplaceAllString(value, "Bearer ***")
+	value = openAIKeyPattern.ReplaceAllString(value, "sk-***")
+	return value
 }
 
 // getHeaderColor returns the header color based on event type

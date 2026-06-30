@@ -12,6 +12,7 @@ import (
 )
 
 type ApprovalStatus string
+type ApprovalChoice string
 
 const (
 	ApprovalPending  ApprovalStatus = "pending"
@@ -19,6 +20,12 @@ const (
 	ApprovalDenied   ApprovalStatus = "denied"
 	ApprovalExpired  ApprovalStatus = "expired"
 	ApprovalConsumed ApprovalStatus = "consumed"
+)
+
+const (
+	ApprovalChoiceApprove     ApprovalChoice = "1"
+	ApprovalChoiceDeny        ApprovalChoice = "2"
+	ApprovalChoiceInstruction ApprovalChoice = "3"
 )
 
 type ApprovalRequest struct {
@@ -31,7 +38,9 @@ type ApprovalRequest struct {
 	ToolName       string         `json:"tool_name"`
 	ActorOpenID    string         `json:"actor_open_id,omitempty"`
 	Status         ApprovalStatus `json:"status"`
+	Choice         ApprovalChoice `json:"choice,omitempty"`
 	Reason         string         `json:"reason,omitempty"`
+	Instruction    string         `json:"instruction,omitempty"`
 	CreatedAt      time.Time      `json:"created_at"`
 	ExpiresAt      time.Time      `json:"expires_at"`
 	ResolvedAt     time.Time      `json:"resolved_at,omitempty"`
@@ -73,8 +82,25 @@ func (s *ApprovalStore) Create(req ApprovalRequest) error {
 }
 
 func (s *ApprovalStore) Resolve(id string, status ApprovalStatus, actorOpenID, reason string, now time.Time) error {
+	choice := ApprovalChoiceDeny
+	if status == ApprovalApproved {
+		choice = ApprovalChoiceApprove
+	}
+	return s.ResolveChoice(id, status, choice, actorOpenID, reason, "", now)
+}
+
+func (s *ApprovalStore) ResolveChoice(id string, status ApprovalStatus, choice ApprovalChoice, actorOpenID, reason, instruction string, now time.Time) error {
 	if status != ApprovalApproved && status != ApprovalDenied {
 		return fmt.Errorf("unsupported approval status: %s", status)
+	}
+	if choice != ApprovalChoiceApprove && choice != ApprovalChoiceDeny && choice != ApprovalChoiceInstruction {
+		return fmt.Errorf("unsupported approval choice: %s", choice)
+	}
+	if choice == ApprovalChoiceApprove && status != ApprovalApproved {
+		return fmt.Errorf("approve choice requires approved status")
+	}
+	if (choice == ApprovalChoiceDeny || choice == ApprovalChoiceInstruction) && status != ApprovalDenied {
+		return fmt.Errorf("deny or instruction choice requires denied status")
 	}
 
 	s.mu.Lock()
@@ -98,8 +124,10 @@ func (s *ApprovalStore) Resolve(id string, status ApprovalStatus, actorOpenID, r
 		return fmt.Errorf("approval request expired: %s", id)
 	}
 	req.Status = status
+	req.Choice = choice
 	req.ActorOpenID = actorOpenID
 	req.Reason = reason
+	req.Instruction = instruction
 	req.ResolvedAt = now
 	st.Requests[id] = req
 	return s.save(st)

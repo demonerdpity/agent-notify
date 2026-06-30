@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -215,10 +216,12 @@ func TestBuildCardAddsApprovalActions(t *testing.T) {
 		Title: "等待授权",
 		Body:  "工具: Bash",
 		Approval: &ApprovalInfo{
-			ID:        "approval-123",
-			ExpiresAt: time.Date(2026, 6, 29, 12, 5, 0, 0, time.UTC),
-			ApproveURL: "https://example.test/approve",
-			DenyURL:    "https://example.test/deny",
+			ID:              "approval-123",
+			ExpiresAt:       time.Date(2026, 6, 29, 12, 5, 0, 0, time.UTC),
+			ApproveURL:      "https://example.test/approve",
+			DenyURL:         "https://example.test/deny",
+			InstructionURL:  "https://example.test/instruction",
+			CallbackBaseURL: "https://example.test/callback",
 		},
 	})
 
@@ -234,14 +237,30 @@ func TestBuildCardAddsApprovalActions(t *testing.T) {
 			continue
 		}
 		actions, ok := elMap["actions"].([]any)
-		if !ok || len(actions) != 2 {
-			t.Fatalf("approval action count = %d, want 2", len(actions))
+		if !ok || len(actions) != 3 {
+			t.Fatalf("approval action count = %d, want 3", len(actions))
 		}
 		foundAction = true
-		for _, action := range actions {
+		wantActions := []struct {
+			label  string
+			action string
+			url    string
+		}{
+			{"1 同意", "approve", "https://example.test/approve"},
+			{"2 不同意", "deny", "https://example.test/deny"},
+			{"3 新指导", "instruction", "https://example.test/instruction"},
+		}
+		for i, action := range actions {
 			actionMap, ok := action.(map[string]any)
 			if !ok {
 				t.Fatal("button action should be map")
+			}
+			text, ok := actionMap["text"].(map[string]any)
+			if !ok {
+				t.Fatal("button text should be map")
+			}
+			if text["content"] != wantActions[i].label {
+				t.Fatalf("button label = %q, want %q", text["content"], wantActions[i].label)
 			}
 			value, ok := actionMap["value"].(map[string]any)
 			if !ok {
@@ -250,12 +269,59 @@ func TestBuildCardAddsApprovalActions(t *testing.T) {
 			if value["approval_id"] != "approval-123" {
 				t.Fatalf("approval_id = %q, want approval-123", value["approval_id"])
 			}
-			if actionMap["url"] == "" {
-				t.Fatal("button url should be set")
+			if value["agent_notify_action"] != wantActions[i].action {
+				t.Fatalf("agent_notify_action = %q, want %q", value["agent_notify_action"], wantActions[i].action)
+			}
+			if actionMap["url"] != wantActions[i].url {
+				t.Fatalf("button url = %q, want %q", actionMap["url"], wantActions[i].url)
 			}
 		}
 	}
 	if !foundAction {
 		t.Fatal("approval action block not found")
+	}
+}
+
+func TestBuildCardAddsCodexContextAndRedactsSecrets(t *testing.T) {
+	sender := &FeishuSender{}
+	card := sender.buildCard(Message{
+		Agent: "codex",
+		Event: "permission_required",
+		Title: "等待授权",
+		Body:  "工具: Bash sk-bodysecretvalue",
+		Codex: &CodexContext{
+			HookEventName:  "PermissionRequest",
+			SessionID:      "sess-1",
+			TurnID:         "turn-1",
+			Workspace:      "/tmp/project",
+			Model:          "gpt-5",
+			PermissionMode: "default",
+			ToolName:       "Bash",
+			ToolInputJSON:  `{"command":"curl https://example.test","api_key":"sk-secretvalue","authorization":"Bearer bearer-secret"}`,
+		},
+		Approval: &ApprovalInfo{
+			ID:              "approval-123",
+			ExpiresAt:       time.Date(2026, 6, 29, 12, 5, 0, 0, time.UTC),
+			ApproveURL:      "https://example.test/approve",
+			DenyURL:         "https://example.test/deny",
+			InstructionURL:  "https://example.test/instruction",
+			CallbackBaseURL: "https://example.test/callback?token=callback-secret",
+		},
+	})
+
+	data, err := json.Marshal(card)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	text := string(data)
+	for _, want := range []string{"完整工具输入", "Bash", "sess-1", "turn-1", "approval-123"} {
+		if !contains(text, want) {
+			t.Fatalf("card missing %q in %q", want, text)
+		}
+	}
+	for _, secret := range []string{"sk-secretvalue", "sk-bodysecretvalue", "bearer-secret", "callback-secret"} {
+		if contains(text, secret) {
+			t.Fatalf("card leaked secret %q in %q", secret, text)
+		}
 	}
 }

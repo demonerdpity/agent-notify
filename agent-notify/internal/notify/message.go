@@ -13,13 +13,28 @@ type Message struct {
 	Title     string
 	Body      string
 	Approval  *ApprovalInfo
+	Codex     *CodexContext
 }
 
 type ApprovalInfo struct {
-	ID        string
-	ExpiresAt time.Time
-	ApproveURL string
-	DenyURL    string
+	ID              string
+	ExpiresAt       time.Time
+	ApproveURL      string
+	DenyURL         string
+	InstructionURL  string
+	CallbackBaseURL string
+}
+
+type CodexContext struct {
+	HookEventName        string
+	SessionID            string
+	TurnID               string
+	Workspace            string
+	Model                string
+	PermissionMode       string
+	ToolName             string
+	ToolInputJSON        string
+	LastAssistantMessage string
 }
 
 type Sender interface {
