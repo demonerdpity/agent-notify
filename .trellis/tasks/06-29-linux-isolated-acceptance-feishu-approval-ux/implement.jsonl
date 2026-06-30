@@ -1,4 +1,4 @@
 {"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "Backend quality contracts for Codex remote approval, isolated user-home tests, and required validation behavior."}
-{"file": ".trellis/tasks/06-29-feishu-codex-remote-actions/prd.md", "reason": "Source requirements and boundaries for the existing Feishu remote approval implementation."}
-{"file": ".trellis/tasks/06-29-feishu-codex-remote-actions/design.md", "reason": "Existing technical design for the URL callback approval model and security boundary."}
-{"file": ".trellis/tasks/06-29-feishu-codex-remote-actions/implement.md", "reason": "Current implementation checklist and remaining validation gaps to continue from."}
+{"file": ".trellis/tasks/archive/2026-06/06-29-feishu-codex-remote-actions/prd.md", "reason": "Source requirements and boundaries for the existing Feishu remote approval implementation."}
+{"file": ".trellis/tasks/archive/2026-06/06-29-feishu-codex-remote-actions/design.md", "reason": "Existing technical design for the URL callback approval model and security boundary."}
+{"file": ".trellis/tasks/archive/2026-06/06-29-feishu-codex-remote-actions/implement.md", "reason": "Current implementation checklist and remaining validation gaps to continue from."}

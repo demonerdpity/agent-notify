@@ -2,10 +2,11 @@
 
 ## 阶段 0：准备原则
 
-- 本任务当前只做规划，不启动代码实现。
+- 本任务已经开启；先补齐隔离验收与飞书 1/2/3 审批体验方案，再按独立切片实施。
 - 后续执行前必须确认使用的 Linux 机器或容器是可销毁环境，且初始状态没有 Go。
 - 所有命令都必须从仓库根目录或 `agent-notify/` Go module 目录执行，并显式设置隔离环境变量。
 - 不要使用 `sudo` 安装 Go，不要写入 `/usr/local/go`，不要写入真实用户 HOME。
+- 真实飞书和真实 Codex 验收必须先确认凭据与 Codex 二进制来源；不能把宿主机真实状态当成默认依赖。
 
 ## 阶段 1：Linux 隔离环境从零启动
 
@@ -16,6 +17,7 @@ set -euo pipefail
 
 RUN_ROOT="$(pwd)/.trellis/workspace/acceptance/linux-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN_ROOT"/{home,xdg-config,xdg-cache,tools,bin,logs,artifacts}
+mkdir -p "$RUN_ROOT"/manifests
 mkdir -p "$RUN_ROOT"/go/{path,mod,build}
 mkdir -p "$RUN_ROOT"/npm/{cache,prefix}
 
@@ -39,13 +41,25 @@ printf 'RUN_ROOT=%s\n' "$RUN_ROOT" | tee "$RUN_ROOT/logs/env.txt"
 REAL_HOME="${SUDO_USER:+$(getent passwd "$SUDO_USER" | cut -d: -f6)}"
 REAL_HOME="${REAL_HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
 
-for p in "$REAL_HOME/.agent-notify" "$REAL_HOME/.codex" "$REAL_HOME/.claude" "$REAL_HOME/go" "$REAL_HOME/.cache/go-build"; do
-  if [ -e "$p" ]; then
-    stat "$p"
+manifest_path() {
+  label="$1"
+  path="$2"
+  out="$RUN_ROOT/manifests/${label}.txt"
+  if [ -e "$path" ]; then
+    find "$path" -xdev -printf '%y\t%p\t%s\t%T@\n' 2>/dev/null | sort > "$out"
   else
-    echo "missing $p"
+    printf 'missing\t%s\n' "$path" > "$out"
   fi
-done | tee "$RUN_ROOT/logs/real-home-before.txt"
+}
+
+manifest_path before-agent-notify "$REAL_HOME/.agent-notify"
+manifest_path before-codex "$REAL_HOME/.codex"
+manifest_path before-claude "$REAL_HOME/.claude"
+manifest_path before-go "$REAL_HOME/go"
+manifest_path before-go-build "$REAL_HOME/.cache/go-build"
+
+npm config get cache 2>/dev/null | tee "$RUN_ROOT/logs/real-npm-cache-before.txt" || true
+npm config get prefix 2>/dev/null | tee "$RUN_ROOT/logs/real-npm-prefix-before.txt" || true
 ```
 
 ## 阶段 2：隔离安装 Go
@@ -63,12 +77,20 @@ amd64 示例：
 GO_VERSION="1.26.4"
 GO_TARBALL="go${GO_VERSION}.linux-amd64.tar.gz"
 GO_URL="https://go.dev/dl/${GO_TARBALL}"
+GO_SHA256="<fill-from-official-download-page-or-company-mirror>"
 
 curl -L "$GO_URL" -o "$RUN_ROOT/artifacts/$GO_TARBALL"
+printf '%s  %s\n' "$GO_SHA256" "$RUN_ROOT/artifacts/$GO_TARBALL" | sha256sum -c -
 tar -C "$RUN_ROOT/tools" -xzf "$RUN_ROOT/artifacts/$GO_TARBALL"
 go version | tee "$RUN_ROOT/logs/go-version.txt"
 go env GOPATH GOMODCACHE GOCACHE | tee "$RUN_ROOT/logs/go-env.txt"
 ```
+
+验收点：
+
+- `GO_SHA256` 不能留空或使用占位符。
+- `go env GOPATH GOMODCACHE GOCACHE` 全部位于 `$RUN_ROOT`。
+- 不运行 `go env -w`。
 
 如果默认 Go proxy 不可用：
 
@@ -76,7 +98,20 @@ go env GOPATH GOMODCACHE GOCACHE | tee "$RUN_ROOT/logs/go-env.txt"
 export GOPROXY=https://goproxy.cn,direct
 ```
 
-不要运行 `go env -w`。
+## 阶段 2.5：Feishu CLI / keyring 写入位置确认
+
+真实飞书验收前，必须确认 `hellolib/client-tools` 在 Linux 下保存飞书 app 凭据的位置：
+
+```bash
+rg "PrepareLarkCLI|ParseCliConfig|keyring|Secret Service|XDG|HOME" "$(go env GOMODCACHE)/github.com/hellolib/client-tools@"* -n \
+  | tee "$RUN_ROOT/logs/client-tools-storage-search.txt"
+```
+
+验收点：
+
+- 如果配置只写入 `$HOME` / `$XDG_CONFIG_HOME` / `$XDG_CACHE_HOME`，继续使用隔离环境。
+- 如果使用系统 keyring / Secret Service，必须记录隔离方案；不能直接在真实宿主 keyring 中写入验收凭据。
+- 如果无法确认存储位置，真实飞书发送验收暂停，只保留 mock / 单测验证。
 
 ## 阶段 3：Go 全量测试与构建
 
@@ -178,11 +213,25 @@ PATH="$RUN_ROOT/tools/go/bin:$RUN_ROOT/npm/prefix/bin:$PATH" \
 - 飞书收到测试消息。
 - npm 全局安装位置在 `$RUN_ROOT/npm/prefix`。
 - npm cache 在 `$RUN_ROOT/npm/cache`。
+- Feishu CLI 配置或 keyring 写入位置符合阶段 2.5 的隔离结论。
 - 真实用户目录没有新增 Feishu CLI 配置。
 
 ## 阶段 7：真实 Codex PermissionRequest 端到端验收
 
 ### 7.1 安装 hook 到隔离 Codex HOME
+
+先明确 Codex 二进制来源：
+
+```bash
+command -v codex | tee "$RUN_ROOT/logs/codex-binary.txt"
+codex --version | tee "$RUN_ROOT/logs/codex-version.txt"
+```
+
+验收点：
+
+- 如果使用宿主 `codex`，必须记录为只读外部前置依赖。
+- 如果需要“完全从零”，必须补充 Codex CLI / Desktop 的隔离安装步骤。
+- 不允许读取或写入真实 `~/.codex`。
 
 ```bash
 CODEX_HOME="$RUN_ROOT/home-codex"
@@ -225,14 +274,14 @@ XDG_CACHE_HOME="$RUN_ROOT/xdg-cache-codex" \
 
 记录：
 
-- Codex 本地显示的 1、2、3 选项文本。
-- 选择每个选项后，Codex 期望的 hook stdout schema。
+- Codex 本地显示的 1、2、3 选项文本，并确认产品语义为：1 同意、2 不同意、3 发表新的指导。
+- 选项 1 / 2 / 3 分别需要的 hook stdout schema。
 - 飞书收到的审批消息内容。
-- 点击同意/拒绝/输入选项后的 Codex 行为。
+- 点击 1 同意、2 不同意、3 编辑指导并发送后的 Codex 行为。
 
 验收点：
 
-- 选项 1/2/3 的真实含义被记录到任务 research 或 design。
+- 选项 1/2/3 的真实 hook schema 被记录到任务 research 或 design。
 - 飞书侧选择一次即可完成审批。
 - approve / deny / timeout 都不会默认批准。
 - Codex 继续或拒绝行为与本地选项一致。
@@ -244,18 +293,22 @@ XDG_CACHE_HOME="$RUN_ROOT/xdg-cache-codex" \
 1. 扩展 Codex hook payload 到 notify message 的完整上下文传递。
 2. 为 `PermissionRequest` 构建完整/可展开飞书卡片。
 3. 为 `Stop` 构建完整/可展开完成通知。
-4. 引入 `CodexPermissionChoice` 内部模型，先不硬编码未经验证的 hook output。
+4. 引入 `CodexPermissionChoice` 内部模型：
+   - `1` / approve / 同意。
+   - `2` / deny / 不同意。
+   - `3` / instruction / 发表新的指导。
 5. 验证 Codex 1、2、3 精确 schema，并补充 response helper。
-6. 选择输入框实现路径：
-   - MVP：一次性审批网页含 input/radio/select。
-   - 高级：飞书卡片内 input + 事件回调。
-7. 扩展 approval store，记录 choice、reason、actor、resolved_at、consumed_at。
+6. 优先验证飞书卡片内输入实现路径：
+   - 目标：卡片内 1 / 2 一键完成，3 输入指导并发送。
+   - 如果飞书卡片输入必须固定事件回调或长连接，单独评估事件回调切片。
+   - 降级 MVP：1 / 2 卡片按钮一键完成，3 打开一次性审批网页填写指导。
+7. 扩展 approval store，记录 choice、instruction、reason、actor、resolved_at、consumed_at。
 8. 补充单测：
    - 完整 payload 展示。
    - 长文本/可展开内容。
    - secrets 脱敏。
-   - choice 1/2/3 映射。
-   - 输入原因。
+   - choice 1/2/3 映射：1 allow，2 deny，3 instruction。
+   - 指导语句输入。
    - callback validate / replay / timeout。
 9. 跑 Linux 隔离验收全流程。
 
@@ -264,15 +317,17 @@ XDG_CACHE_HOME="$RUN_ROOT/xdg-cache-codex" \
 验收结束：
 
 ```bash
-for p in "$REAL_HOME/.agent-notify" "$REAL_HOME/.codex" "$REAL_HOME/.claude" "$REAL_HOME/go" "$REAL_HOME/.cache/go-build"; do
-  if [ -e "$p" ]; then
-    stat "$p"
-  else
-    echo "missing $p"
-  fi
-done | tee "$RUN_ROOT/logs/real-home-after.txt"
+manifest_path after-agent-notify "$REAL_HOME/.agent-notify"
+manifest_path after-codex "$REAL_HOME/.codex"
+manifest_path after-claude "$REAL_HOME/.claude"
+manifest_path after-go "$REAL_HOME/go"
+manifest_path after-go-build "$REAL_HOME/.cache/go-build"
 
-diff -u "$RUN_ROOT/logs/real-home-before.txt" "$RUN_ROOT/logs/real-home-after.txt" || true
+diff -u "$RUN_ROOT/manifests/before-agent-notify.txt" "$RUN_ROOT/manifests/after-agent-notify.txt"
+diff -u "$RUN_ROOT/manifests/before-codex.txt" "$RUN_ROOT/manifests/after-codex.txt"
+diff -u "$RUN_ROOT/manifests/before-claude.txt" "$RUN_ROOT/manifests/after-claude.txt"
+diff -u "$RUN_ROOT/manifests/before-go.txt" "$RUN_ROOT/manifests/after-go.txt"
+diff -u "$RUN_ROOT/manifests/before-go-build.txt" "$RUN_ROOT/manifests/after-go-build.txt"
 ```
 
 如果验收目录不再需要：
@@ -290,4 +345,5 @@ rm -rf "$RUN_ROOT"
 - npm 回滚：删除 `$RUN_ROOT/npm`。
 - agent-notify 状态回滚：删除 `$RUN_ROOT/home*`。
 - callback/tunnel 回滚：停止临时进程，删除 `$RUN_ROOT` 下配置。
-- 代码回滚：本任务当前只提交 planning artifacts；后续实现应独立提交，失败时 revert 对应实现提交。
+- Feishu 凭据回滚：按阶段 2.5 记录的存储位置删除隔离目录内凭据；如果误写真实 keyring，立即停止并人工确认后清理。
+- 代码回滚：后续实现应独立提交，失败时 revert 对应实现提交。

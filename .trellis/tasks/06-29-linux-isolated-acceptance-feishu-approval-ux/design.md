@@ -5,7 +5,7 @@
 本任务是下一步验收与实现规划，不直接改业务代码。后续实现应分成两个可独立验收的切片：
 
 1. Linux 隔离验收切片：证明现有远程审批实现可以在干净 Linux 环境中从零构建、测试、运行，并且不会污染宿主机。
-2. 飞书审批体验增强切片：扩展消息内容和审批交互，使权限请求、完成通知和 Codex 三选项审批体验达到产品要求。
+2. 飞书审批体验增强切片：扩展消息内容和审批交互，使权限请求、完成通知和 Codex 三选项审批体验达到产品要求：1 同意、2 不同意、3 发表新的指导。
 
 ## 当前架构摘要
 
@@ -57,6 +57,7 @@ Codex PermissionRequest
   bin/
   logs/
   artifacts/
+  manifests/
 ```
 
 所有命令都通过环境变量绑定到该目录：
@@ -75,6 +76,8 @@ Codex PermissionRequest
 ### Go 安装策略
 
 默认验收方案不使用 `sudo`、`apt install golang`、`snap install go` 或 `/usr/local/go`。从 Go 官方 tarball 或公司镜像下载 Linux amd64/arm64 包，解压到 `<run_root>/tools/go`，只在当前 shell 的 `PATH` 中使用。
+
+Go tarball 必须先做 SHA256 校验再解压。校验值来源可以是 Go 官方下载页、公司镜像的校验文件或内网制品库元数据；验收日志必须记录 tarball URL、SHA256 期望值和实际值。
 
 这样验收结束后删除 `<run_root>` 即可回滚 Go 安装、模块缓存和构建缓存。
 
@@ -98,9 +101,11 @@ export GOPROXY=https://goproxy.cn,direct
 
 不允许写入全局 Node 安装目录或真实用户 npm cache。
 
+Feishu CLI 配置由 `hellolib/client-tools` 提供，不是本仓库直接控制。真实飞书验收前必须先确认该库在 Linux 下的实际写入位置，特别是是否使用系统 keyring / Secret Service。如果会写真实系统 keyring，则 Linux 隔离验收必须增加可隔离的 keyring/session 方案，或将真实飞书发送标记为需要人工隔离环境执行。
+
 ### 不污染验证
 
-验收前记录真实用户目录关键路径状态，验收后对比：
+验收前记录真实用户目录关键路径状态，验收后对比。对已有目录，不能只记录 `stat`；必须生成 manifest，至少包含路径、文件类型、大小、mtime 和可行时的 SHA256。
 
 - `~/.agent-notify`
 - `~/.codex`
@@ -108,8 +113,12 @@ export GOPROXY=https://goproxy.cn,direct
 - `~/go`
 - `~/.cache/go-build`
 - npm global prefix 和 npm cache
+- Feishu CLI / client-tools 实际配置目录
+- 系统 keyring / Secret Service 写入位置或隔离方式
 
 验收命令不应创建或修改这些真实路径。
+
+如果某个真实路径在验收前已经存在，验收后 manifest 不得出现新增文件、删除文件或内容变化；只允许记录由于系统自身活动导致的已解释变化。
 
 ## 飞书消息体验增强设计
 
@@ -149,7 +158,15 @@ Feishu interactive card 可用以下形态之一：
 
 ### Codex 1、2、3 选项映射
 
-实现前必须先通过真实 Codex CLI / Desktop 验证当前版本 PermissionRequest 的本地 1、2、3 选项语义，以及 hook 返回 schema 是否只接受 `allow` / `deny`，还是支持更细粒度的 permission decision。
+用户确认的产品语义：
+
+```text
+1 -> 同意
+2 -> 不同意
+3 -> 发表新的指导
+```
+
+实现前必须先通过真实 Codex CLI / Desktop 验证当前版本 PermissionRequest 的 hook 返回 schema 是否只接受 `allow` / `deny`，还是支持更细粒度的 permission decision / instruction。语义可以按用户需求设计，输出协议不能硬编码未经验证的字段。
 
 设计上先引入内部枚举，不直接把飞书按钮绑定到未经验证的字符串：
 
@@ -157,40 +174,41 @@ Feishu interactive card 可用以下形态之一：
 type CodexPermissionChoice string
 
 const (
-	CodexChoice1 CodexPermissionChoice = "1"
-	CodexChoice2 CodexPermissionChoice = "2"
-	CodexChoice3 CodexPermissionChoice = "3"
+	CodexChoiceApprove     CodexPermissionChoice = "1"
+	CodexChoiceDeny        CodexPermissionChoice = "2"
+	CodexChoiceInstruction CodexPermissionChoice = "3"
 )
 ```
 
 验收确认后，再将三选项映射到实际 hook output：
 
 ```text
-choice=1 -> verified Codex decision payload for option 1
-choice=2 -> verified Codex decision payload for option 2
-choice=3 -> verified Codex decision payload for option 3
+choice=1 -> 同意 -> verified Codex decision payload for approval
+choice=2 -> 不同意 -> verified Codex decision payload for denial
+choice=3 -> 发表新的指导 -> verified Codex decision/instruction payload
 ```
 
-如果 Codex hook 当前只支持 allow/deny，则必须在 design 中说明无法完全等价三选项，并选择可实现的退化策略，例如：
+如果 Codex hook 当前只支持 allow/deny，则必须在 design 中说明无法完全等价三选项，并选择可实现的退化策略：
 
-- option 1 / option 2 都映射为 allow，但 reason 中记录用户选择。
-- option 3 映射为 deny。
+- option 1 映射为 allow。
+- option 2 映射为 deny，reason 使用默认拒绝原因。
+- option 3 映射为 deny，并把用户输入的新指导写入 `permissionDecisionReason`；需要实测 Codex 是否会把该 reason 反馈给模型并按指导继续。
 - 后续等待 Codex hook schema 支持更细粒度决策再扩展。
 
 ### 飞书输入框方案选择
 
 有两种实现路径：
 
-#### 方案 A：一次性审批网页承载输入框
+#### 方案 A：飞书卡片按钮 + 一次性审批网页承载输入框
 
 继续使用当前 URL callback 模型。飞书卡片提供：
 
-- 同意按钮：打开一次性审批网页，默认同意。
-- 拒绝按钮：打开一次性审批网页，默认拒绝。
+- 1 同意按钮：一键打开一次性 URL 并完成同意。
+- 2 不同意按钮：一键打开一次性 URL 并完成拒绝。
+- 3 发表新指导按钮：打开一次性审批网页。
 - 审批网页包含：
   - 完整权限上下文。
-  - Codex 1、2、3 选项输入框或 radio/select。
-  - 拒绝原因输入框。
+  - 新指导输入框。
   - 提交按钮。
 
 优点：
@@ -201,12 +219,18 @@ choice=3 -> verified Codex decision payload for option 3
 
 缺点：
 
-- 输入框不在飞书卡片内，而在打开的审批页面内。
+- 选项 3 的输入框不在飞书卡片内，而在打开的审批页面内。
 - 需要保证 `callback_base_url` 手机可达。
 
 #### 方案 B：飞书卡片内输入 + 事件回调
 
 改用飞书 interactive card form / action callback。飞书卡片内直接放输入框或选择器，提交后由服务端处理飞书事件。
+
+飞书卡片提供：
+
+- 1 同意按钮：一键完成。
+- 2 不同意按钮：一键完成。
+- 3 发表新指导：卡片内输入框 + 提交动作。
 
 优点：
 
@@ -219,7 +243,7 @@ choice=3 -> verified Codex decision payload for option 3
 - 超出当前“hook 临时 callback server”架构，接近 `agent-notify serve` 或云端 relay。
 - 配置和部署成本更高。
 
-建议 MVP 采用方案 A，并在 PRD 中明确如果产品必须要求“卡片内输入框”，则需要升级为方案 B 并另行评估后台服务。
+产品目标是方案 B 的卡片内完成体验。实现前先做飞书能力验证：如果飞书卡片输入必须依赖固定事件回调或长连接，则应把方案 B 作为独立实现切片评估；如果短期不接受后台服务，则方案 A 是可交付的降级 MVP，但必须在 README 和配置向导中明确“选项 3 会打开一次性网页填写指导”。
 
 ## 验收数据流
 
@@ -242,7 +266,7 @@ PermissionRequest payload
   -> create approval request
   -> start temporary callback server
   -> send Feishu approval card
-  -> user chooses option
+  -> user chooses option 1/2/3
   -> callback validates id/token/action/expiry
   -> approval store resolves once
   -> hook consumes result once
@@ -274,5 +298,8 @@ Stop payload
 - Codex 当前版本的 1、2、3 选项 hook schema 可能不可完整表达。
 - 飞书卡片内输入框可能需要事件订阅，和当前 URL-only MVP 不兼容。
 - Linux 环境没有 Go、npm、curl、tar 中任一工具时，需要补充离线或镜像下载策略。
+- Go tarball 如果无法校验 SHA256，不能进入验收。
+- Feishu CLI / client-tools 可能写系统 keyring，导致 HOME/XDG 隔离不足。
+- 真实 Codex 端到端验收可能仍依赖宿主 Codex 二进制；需要明确二进制来源。
 - callback base URL 如果手机不可达，真实端到端审批无法完成。
 - 长消息可能超过飞书卡片字段限制，需要摘要 + 文件/网页展开策略。
