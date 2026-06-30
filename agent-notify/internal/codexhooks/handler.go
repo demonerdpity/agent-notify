@@ -328,8 +328,8 @@ func renderInstructionPage(w http.ResponseWriter, approvalID, token string, page
     dt{font-weight:700;color:#57606a}
     dd{margin:0;word-break:break-word}
     pre{white-space:pre-wrap;word-break:break-word;background:#f6f8fa;border-radius:6px;padding:10px;overflow:auto}
-    textarea{box-sizing:border-box;width:100%;min-height:140px;margin-top:10px;padding:10px;font-size:15px;border:1px solid #d0d7de;border-radius:6px}
-    button{margin-top:12px;width:100%;padding:11px 14px;border:0;border-radius:6px;background:#0969da;color:#fff;font-size:16px}
+    textarea{box-sizing:border-box;width:100%%;min-height:140px;margin-top:10px;padding:10px;font-size:15px;border:1px solid #d0d7de;border-radius:6px}
+    button{margin-top:12px;width:100%%;padding:11px 14px;border:0;border-radius:6px;background:#0969da;color:#fff;font-size:16px}
   </style>
 </head>
 <body>

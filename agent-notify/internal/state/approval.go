@@ -29,22 +29,22 @@ const (
 )
 
 type ApprovalRequest struct {
-	ID             string         `json:"id"`
-	Agent          string         `json:"agent"`
-	Event          string         `json:"event"`
-	SessionID      string         `json:"session_id"`
-	TurnID         string         `json:"turn_id"`
-	Workspace      string         `json:"workspace"`
-	ToolName       string         `json:"tool_name"`
-	ActorOpenID    string         `json:"actor_open_id,omitempty"`
-	Status         ApprovalStatus `json:"status"`
-	Choice         ApprovalChoice `json:"choice,omitempty"`
-	Reason         string         `json:"reason,omitempty"`
-	Instruction    string         `json:"instruction,omitempty"`
-	CreatedAt      time.Time      `json:"created_at"`
-	ExpiresAt      time.Time      `json:"expires_at"`
-	ResolvedAt     time.Time      `json:"resolved_at,omitempty"`
-	ConsumedAt     time.Time      `json:"consumed_at,omitempty"`
+	ID          string         `json:"id"`
+	Agent       string         `json:"agent"`
+	Event       string         `json:"event"`
+	SessionID   string         `json:"session_id"`
+	TurnID      string         `json:"turn_id"`
+	Workspace   string         `json:"workspace"`
+	ToolName    string         `json:"tool_name"`
+	ActorOpenID string         `json:"actor_open_id,omitempty"`
+	Status      ApprovalStatus `json:"status"`
+	Choice      ApprovalChoice `json:"choice,omitempty"`
+	Reason      string         `json:"reason,omitempty"`
+	Instruction string         `json:"instruction,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+	ExpiresAt   time.Time      `json:"expires_at"`
+	ResolvedAt  time.Time      `json:"resolved_at,omitempty"`
+	ConsumedAt  time.Time      `json:"consumed_at,omitempty"`
 }
 
 type ApprovalStore struct {
